@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>AR Fruit Ninja - Tam Sürüm</title>
+    
+    <script src="https://aframe.io/releases/1.4.0/aframe.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+      body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+      
+      #arka-kamera {
+        position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+        object-fit: cover; z-index: -1; transform: scaleX(-1);
+      }
+
+      /* SKOR VE CAN ARAYÜZÜ (UI) TASARIMI */
+      #arayuz {
+        position: absolute;
+        top: 20px;
+        left: 20px;
+        z-index: 10;
+        color: white;
+        font-size: 30px;
+        font-weight: bold;
+        text-shadow: 2px 2px 5px black; /* Yazıların arkası gölgeli olsun ki kamerada okunsun */
+      }
+      
+      .kalp { color: red; }
+    </style>
+  </head>
+  <body>
+
+    <video id="arka-kamera" autoplay playsinline></video>
+
+    <div id="arayuz">
+      <div>Skor: <span id="skor-metni">0</span></div>
+      <div>Can: <span id="can-metni"><span class="kalp">♥♥♥</span></span></div>
+    </div>
+
+    <a-scene id="oyun-sahnesi" embedded transparent="true">
+      
+      <a-assets>
+        <a-asset-item id="model-apple" src="Apple.glb"></a-asset-item>
+        <a-asset-item id="model-kiwi" src="Kiwi.glb"></a-asset-item>
+        <a-asset-item id="model-watermelon" src="Watermelon.glb"></a-asset-item>
+        <a-asset-item id="model-coconut" src="Coconut.glb"></a-asset-item>
+        <a-asset-item id="model-orange" src="Orange.glb"></a-asset-item>
+        <a-asset-item id="model-papaya" src="Papaya.glb"></a-asset-item>
+        <a-asset-item id="model-bomb" src="Bomb.glb"></a-asset-item>
+      </a-assets>
+
+      <a-camera position="0 1.6 0"></a-camera>
+      
+      <a-sphere id="kilic-ucu" position="0 1.6 -2" radius="0.08" color="red"></a-sphere>
+    </a-scene>
+
+    <script>
+      const videoElement = document.getElementById('arka-kamera');
+      const kilicUcu = document.getElementById('kilic-ucu');
+      const sahne = document.getElementById('oyun-sahnesi');
+      const skorMetni = document.getElementById('skor-metni');
+      const canMetni = document.getElementById('can-metni');
+
+      // Oyun Değişkenleri
+      let skor = 0;
+      let can = 3;
+      let oyunAktif = true;
+
+      // Tüm meyve modellerimizin ID'lerini bir listeye koyuyoruz
+      const meyveListesi = [
+        '#model-apple', '#model-kiwi', '#model-watermelon', 
+        '#model-coconut', '#model-orange', '#model-papaya'
+      ];
+
+      // --- 1. MEDIA PIPE (EL TAKİBİ) ---
+      const hands = new Hands({locateFile: (file) => {
+        return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+      }});
+
+      hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.7 });
+
+      hands.onResults(function(sonuclar) {
+        if (!oyunAktif) return; // Oyun bittiyse kılıcı hareket ettirme
+        
+        if (sonuclar.multiHandLandmarks && sonuclar.multiHandLandmarks.length > 0) {
+          const isaretParmagi = sonuclar.multiHandLandmarks[0][8];
+          let yeniX = (isaretParmagi.x - 0.5) * 6; 
+          let yeniY = - (isaretParmagi.y - 0.5) * 5 + 1.6; 
+          kilicUcu.setAttribute('position', `${-yeniX} ${yeniY} -2`);
+        }
+      });
+
+      const camera = new Camera(videoElement, {
+        onFrame: async () => { await hands.send({image: videoElement}); },
+        width: 640, height: 480
+      });
+      camera.start();
+
+      // --- 2. FIRLATICI (SPAWNER) ---
+      function objeFirlat() {
+        if (!oyunAktif) return; // Oyun bittiyse fırlatmayı durdur
+
+        const yeniObje = document.createElement('a-entity');
+        let rastgeleX = (Math.random() * 5) - 2.5;
+        let tip = Math.random() > 0.2 ? 'meyve' : 'bomba';
+
+        yeniObje.setAttribute('class', `hedef ${tip}`);
+        
+        // Model atama
+        if (tip === 'meyve') {
+          // Listeden rastgele bir meyve seç
+          let secilenMeyve = meyveListesi[Math.floor(Math.random() * meyveListesi.length)];
+          yeniObje.setAttribute('gltf-model', secilenMeyve);
+          yeniObje.setAttribute('scale', '0.3 0.3 0.3'); // Modeller çok büyük veya küçükse burayı (0.3) değiştirebilirsin
+        } else {
+          yeniObje.setAttribute('gltf-model', '#model-bomb');
+          yeniObje.setAttribute('scale', '0.3 0.3 0.3');
+        }
+
+        yeniObje.setAttribute('position', `${rastgeleX} -2 -2`);
+        
+        // Rastgele dönüş
+        let rastgeleDonus = `${Math.random()*360} ${Math.random()*360} ${Math.random()*360}`;
+        yeniObje.setAttribute('rotation', rastgeleDonus);
+
+        // Yukarı fırlatma animasyonu
+        yeniObje.setAttribute('animation', `property: position; to: ${rastgeleX} 3 -2; dur: 1500; easing: easeOutQuad`);
+
+        sahne.appendChild(yeniObje);
+
+        setTimeout(() => {
+          if(yeniObje.parentNode) yeniObje.parentNode.removeChild(yeniObje);
+        }, 1500);
+      }
+
+      setInterval(objeFirlat, 1200);
+
+      // --- 3. ÇARPIŞMA, SKOR VE CAN KONTROLÜ ---
+      function carpismaKontrolu() {
+        if (!oyunAktif) return;
+
+        const kılıcPoz = kilicUcu.getAttribute('position');
+        if (!kılıcPoz) {
+           requestAnimationFrame(carpismaKontrolu);
+           return;
+        }
+
+        const hedefler = document.querySelectorAll('.hedef');
+
+        hedefler.forEach(hedef => {
+          const hedefPoz = hedef.getAttribute('position');
+          
+          if (hedefPoz) {
+            const mesafeX = kılıcPoz.x - hedefPoz.x;
+            const mesafeY = kılıcPoz.y - hedefPoz.y;
+            const mesafe = Math.sqrt(mesafeX * mesafeX + mesafeY * mesafeY);
+
+            if (mesafe < 0.4) { // Çarpışma algılandı!
+              
+              if (hedef.classList.contains('meyve')) {
+                hedef.classList.remove('hedef'); 
+                
+                // Meyveyi sil (İleride buraya ikiye bölme fonksiyonunu ekleyeceğiz)
+                hedef.parentNode.removeChild(hedef); 
+                
+                // Skoru Artır
+                skor += 1;
+                skorMetni.innerText = skor;
+              } 
+              
+              else if (hedef.classList.contains('bomba')) {
+                hedef.classList.remove('hedef');
+                hedef.parentNode.removeChild(hedef);
+                
+                // Canı Azalt
+                can -= 1;
+                
+                // Ekranda kalan kalpleri güncelle
+                let kalpMetni = "";
+                for(let i=0; i<can; i++) kalpMetni += "♥";
+                canMetni.innerHTML = `<span class="kalp">${kalpMetni}</span>`;
+
+                // Ekranı kırmızı parlatma efekti
+                document.body.style.backgroundColor = "red";
+                setTimeout(() => document.body.style.backgroundColor = "transparent", 200);
+
+                if (can <= 0) {
+                  oyunAktif = false; // Oyunu durdur
+                  setTimeout(() => {
+                    alert("GAME OVER! BOMBAYI KESTİN.\n\nToplam Skorun: " + skor);
+                    location.reload(); // Sayfayı yenileyerek oyunu baştan başlat
+                  }, 100);
+                }
+              }
+            }
+          }
+        });
+
+        requestAnimationFrame(carpismaKontrolu);
+      }
+
+      carpismaKontrolu();
+
+    </script>
+  </body>
+</html>
